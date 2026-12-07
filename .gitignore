@@ -1,0 +1,14 @@
+# 构建产物
+/bin/
+/tidb-backup
+/tidb2tidb
+
+# 运行时文件
+/Logs/
+/access_log.*
+/backup_ts
+/cdc_changefeed.*.toml
+
+# 本机 IDE 和操作系统状态
+/.idea/
+.DS_Store
