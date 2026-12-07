@@ -29,7 +29,7 @@ func (redactionHook) Levels() []logrus.Level {
 
 // Fire 在格式化和输出日志前清理消息与结构化字段。
 func (redactionHook) Fire(entry *logrus.Entry) error {
-	entry.Message = redact(entry.Message)
+	entry.Message = Redact(entry.Message)
 	fields := make(logrus.Fields, len(entry.Data))
 	for key, value := range entry.Data {
 		if secretKeyPattern.MatchString(key) {
@@ -43,7 +43,8 @@ func (redactionHook) Fire(entry *logrus.Entry) error {
 }
 
 // redact 遮蔽常见 MySQL DSN、URL 用户信息和键值形式的秘密。
-func redact(message string) string {
+// Redact 在日志和通知文本中遮蔽常见连接串及凭据键值。
+func Redact(message string) string {
 	message = mysqlDSNPattern.ReplaceAllString(message, "$1:[REDACTED]@tcp(")
 	message = urlUserPattern.ReplaceAllString(message, "$1:[REDACTED]@")
 	message = secretKVPattern.ReplaceAllString(message, "$1=[REDACTED]")
@@ -54,9 +55,9 @@ func redact(message string) string {
 func redactValue(value interface{}) interface{} {
 	switch typed := value.(type) {
 	case string:
-		return redact(typed)
+		return Redact(typed)
 	case error:
-		return errors.New(redact(typed.Error()))
+		return errors.New(Redact(typed.Error()))
 	case map[string]interface{}:
 		fields := make(map[string]interface{}, len(typed))
 		for key, nested := range typed {
@@ -76,7 +77,7 @@ func redactValue(value interface{}) interface{} {
 	case []string:
 		items := make([]string, len(typed))
 		for index, nested := range typed {
-			items[index] = redact(nested)
+			items[index] = Redact(nested)
 		}
 		return items
 	default:

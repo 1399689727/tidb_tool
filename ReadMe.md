@@ -8,9 +8,11 @@
 ## 目录结构
 
 ```text
-cmd/                    两个命令入口
+cmd/                    参数解析、日志、依赖组装和进程入口
+internal/app/           备份与 TiDB 迁移用例编排
+internal/adapters/      本地元数据和飞书通知适配器
 internal/backup/        MinIO 存储和 TiDB BACKUP 实现
-internal/migration/     TiDB RESTORE 与 TiCDC 编排
+internal/migration/     TiDB RESTORE 与 TiCDC 操作
 internal/config/        凭据格式解析
 internal/retry/         统一远程调用重试
 configs/                TiCDC 配置模板

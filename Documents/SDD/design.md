@@ -6,9 +6,11 @@
 
 ## 2. 流程
 
-单次备份：解析参数 → 准备 MinIO bucket/prefix → 连接源 TiDB 执行 BACKUP → 写本地及 S3 `backup_ts` → 可选通知。
+`cmd/tidb-backup` 解析参数并组装 `BackupService`，由 `internal/app` 编排单次备份：准备 MinIO bucket/prefix → 连接源 TiDB 执行 BACKUP → 写本地及 S3 `backup_ts` → 可选通知。
 
-迁移：解析参数 → 准备 MinIO bucket/prefix → 源库 BACKUP → 目标库 RESTORE → 生成临时 TiCDC 配置 → 调用 TiUP 创建 changefeed。`--start-ts` 使用 BACKUP 返回的 `BackupTS`。
+`cmd/tidb2tidb` 解析参数并调用 `MigrationService`，由 `internal/app` 编排迁移：准备 MinIO bucket/prefix → 源库 BACKUP → 目标库 RESTORE → 生成临时 TiCDC 配置 → 调用 TiUP 创建 changefeed。`--start-ts` 使用 BACKUP 返回的 `BackupTS`。
+
+`cmd` 保留参数解析、日志初始化、context 生命周期、adapter 组装和最终退出码。`internal/adapters` 实现本地 `backup_ts` 写入和可选飞书通知；用例决定何时调用这些能力。
 
 ## 3. SQL 与存储
 

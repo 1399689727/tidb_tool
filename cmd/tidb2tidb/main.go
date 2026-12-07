@@ -10,10 +10,9 @@ import (
 	"github.com/alecthomas/kingpin"
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/sirupsen/logrus"
-	"tidb2tidb/internal/backup"
+	"tidb2tidb/internal/app"
 	"tidb2tidb/internal/config"
 	"tidb2tidb/internal/logging"
-	"tidb2tidb/internal/migration"
 )
 
 // init 注册全局日志脱敏钩子，避免敏感信息写入终端或日志文件。
@@ -21,7 +20,7 @@ func init() {
 	logging.AddRedactionHook()
 }
 
-// run 解析参数并顺序执行备份、恢复和 TiCDC 创建流程。
+// run 解析命令参数、组装请求并调用 TiDB 迁移用例。
 func run() error {
 	debug := kingpin.Flag("debug", "Enable debug mode.").Bool()
 	sourceHost := kingpin.Arg("s_host", "源 TiDB 地址 ip:port").Required().String()
@@ -62,32 +61,15 @@ func run() error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
-	store := &backup.S3{
-		Bucket: bucket, Folder: prefix, EndPoint: *s3Host,
-		AccessKeyID: accessKey, AccessKey: secretKey, Rate: *rateLimit,
-	}
-	if err := store.RunS3(ctx); err != nil {
-		return fmt.Errorf("准备备份存储失败: %w", err)
-	}
-	backupJob := &backup.Backup{
-		S3: store, HostUser: user, HostPwd: password, SHost: *sourceHost,
-		DefaultDB: "information_schema", BackupDB: *databaseName,
-	}
-	if err := backupJob.Run(ctx); err != nil {
-		return fmt.Errorf("TiDB 备份失败: %w", err)
-	}
-	restoreJob := &migration.Restore{
-		S3: store, HostUser: user, HostPwd: password, DHost: *destinationHost,
-		DefaultDB: "information_schema", BackupDB: *databaseName,
-	}
-	if err := restoreJob.Run(ctx); err != nil {
-		return err
-	}
-	changefeed := &migration.ChangeFeed{
-		Backup: backupJob, Restore: restoreJob, SPdHost: *sourcePDHost,
+	service := app.MigrationService{}
+	if err := service.Run(ctx, app.MigrationRequest{
+		SourceHost: *sourceHost, SourcePDHost: *sourcePDHost,
+		DestinationHost: *destinationHost, DatabaseName: *databaseName,
+		Bucket: bucket, Prefix: prefix, S3Endpoint: *s3Host,
+		DatabaseUser: user, DatabasePassword: password,
+		S3AccessKeyID: accessKey, S3Secret: secretKey, RateLimit: *rateLimit,
 		CtlVersion: *ctlVersion, ConfigPath: "configs/cdc_changefeed.toml",
-	}
-	if err := changefeed.Run(ctx); err != nil {
+	}); err != nil {
 		return err
 	}
 	logrus.Info("TiDB 备份、恢复与 TiCDC changefeed 创建完成")

@@ -3,8 +3,10 @@
 ## 1. 目录结构
 
 ```text
-cmd/tidb-backup/       单次备份入口、日志和可选通知
-cmd/tidb2tidb/         备份、恢复、TiCDC 迁移入口
+cmd/tidb-backup/       参数解析、日志、依赖组装和进程退出
+cmd/tidb2tidb/         参数解析、日志、依赖组装和进程退出
+internal/app/          单次备份与 TiDB 迁移用例编排
+internal/adapters/     本地备份元数据和飞书通知适配器
 internal/backup/       TiDB BACKUP、备份结果、S3/MinIO 操作
 internal/config/       凭据格式解析
 internal/logging/      敏感内容脱敏辅助
@@ -17,13 +19,17 @@ Logs/                  运行期日志和备份时间戳
 
 ## 2. 依赖方向
 
-命令入口依赖内部功能包；`migration` 使用 `backup` 的备份结果和存储 URI；`backup` 使用 `retry`；无反向依赖。当前 `backup` 将用例与 MinIO 代码置于同一包，`migration` 直接使用 SQL driver 和 `os/exec`，并未实现 ports/adapters 隔离。只有增加替换后端或独立验证需求时才按调用方需要抽接口、拆适配器。
+`cmd` 解析输入、配置运行环境并组装依赖，然后调用一个 `internal/app` 用例。应用层编排业务步骤；本地文件和 HTTP 通知由 adapter 实现应用层定义的最小接口。`app` 使用现有 `backup` 与 `migration` 操作包；`backup` 使用 `retry`；各层不反向依赖。
+
+`backup` 仍将 TiDB 备份操作与 MinIO 实现放在同一包，`migration` 仍直接使用 SQL driver 和 `os/exec`。当前没有为这些稳定操作增加额外端口；只有出现替换后端或独立验证的实际需要时才拆分。
 
 ## 3. 边界责任
 
 | Package/边界 | 职责 | 主要副作用 |
 | --- | --- | --- |
-| cmd | 配置、日志、流程及退出码 | 进程退出、通知 |
+| cmd | 参数与环境变量、日志、依赖组装、用例调用及退出码 | 进程退出、日志初始化 |
+| app | 备份与迁移业务流程编排 | 调用备份、恢复、存储和通知端口 |
+| adapters | 实现本地元数据写入与飞书通知 | 本地文件写入、HTTP 请求 |
 | backup | 备份 SQL/结果及 MinIO 操作 | 清理 prefix、建 bucket、对象读写、BACKUP |
 | migration | 目标库恢复、临时 CDC 配置、TiUP 调用 | RESTORE、changefeed 创建 |
 | config | 凭据输入解析 | 无远程副作用 |
@@ -32,4 +38,4 @@ Logs/                  运行期日志和备份时间戳
 
 ## 4. 审查重点
 
-检查写操作的不确定结果处理、prefix 清理范围、S3 URI/DSN/sink URI 脱敏、context 传播和临时文件清理。
+检查 `cmd` 是否只调用一个应用用例；出现 BACKUP → RESTORE → changefeed 等顺序业务流程时应放入 `internal/app`。同时检查写操作的不确定结果处理、prefix 清理范围、S3 URI/DSN/sink URI 脱敏、context 传播和临时文件清理。
