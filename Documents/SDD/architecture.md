@@ -36,6 +36,42 @@ Logs/                  运行期日志和备份时间戳
 | logging | 敏感值过滤 | 本地日志 |
 | retry | context 感知的单次安全重试 | 可能重放传入操作 |
 
-## 4. 审查重点
+## 4. struct、interface 与具体实现
+
+下图展示 `tidb-backup` 备份用例中，输入/结果数据、应用服务、接口和 adapter 的关系。实线表示调用或依赖，虚线表示具体类型通过方法集满足接口。
+
+```mermaid
+flowchart LR
+    CLI["cmd/tidb-backup<br/>解析参数并组装依赖"]
+    Request["BackupRequest struct<br/>本次备份输入"]
+    Service["BackupService struct<br/>编排备份流程"]
+
+    MetadataAPI["MetadataWriter interface<br/>Write(ctx, content)"]
+    NotifierAPI["Notifier interface<br/>Notify(ctx, message)"]
+
+    Writer["localmetadata.Writer struct<br/>写本地元数据"]
+    Feishu["feishu.Client struct<br/>发送飞书通知"]
+
+    S3["backup.S3 struct<br/>准备存储、上传元数据"]
+    Job["backup.Backup struct<br/>执行 TiDB BACKUP"]
+    Result["BackupResult struct<br/>备份结果"]
+
+    CLI -->|"传入"| Request
+    CLI -->|"构造并注入"| Service
+    Service -->|"接收"| Request
+    Service -->|"依赖接口"| MetadataAPI
+    Service -->|"可选依赖"| NotifierAPI
+    Writer -.->|"实现 Write"| MetadataAPI
+    Feishu -.->|"实现 Notify"| NotifierAPI
+    Service -->|"创建并调用"| S3
+    Service -->|"创建并调用"| Job
+    Job -->|"成功时保存"| Result
+    Service -->|"经接口写元数据"| MetadataAPI
+    Service -->|"经接口发送通知"| NotifierAPI
+```
+
+Go 通过方法签名隐式判断接口实现，不需要在 `Writer` 或 `Client` 上声明 `implements`。命令入口选择具体实现并组装 `BackupService`；应用层只依赖 `MetadataWriter`、`Notifier` 所描述的能力。`BackupRequest` 和 `BackupResult` 是流程输入、输出的数据结构，`S3`、`Backup`、`BackupService` 则承载操作和流程编排。
+
+## 5. 审查重点
 
 检查 `cmd` 是否只调用一个应用用例；出现 BACKUP → RESTORE → changefeed 等顺序业务流程时应放入 `internal/app`。同时检查写操作的不确定结果处理、prefix 清理范围、S3 URI/DSN/sink URI 脱敏、context 传播和临时文件清理。

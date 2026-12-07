@@ -22,7 +22,17 @@ type ChangeFeed struct {
 	ConfigPath string
 }
 
-// Run 生成临时 TiCDC 配置并使用 TiUP 创建 changefeed。
+// Run 根据备份时间戳生成临时 TiCDC 配置，并调用 TiUP 创建 changefeed。
+// 外部命令格式如下，尖括号中的值由迁移配置、备份结果或临时文件路径提供：
+//
+//	tiup <ctl-version> cdc changefeed create \
+//	  --pd=http://<pd-endpoints> \
+//	  --sink-uri="mysql://<user>:<password>@<target-tidb-host>:<port>" \
+//	  --changefeed-id=<changefeed-id> \
+//	  --start-ts=<backup-ts> \
+//	  --config <temporary-config-file>
+//
+// 命令通过 exec.CommandContext 直接执行，不经过 shell；示例中的凭据和地址均为占位符。
 func (cf *ChangeFeed) Run(ctx context.Context) error {
 	if cf.Backup == nil || cf.Backup.BackResult == nil || cf.Restore == nil {
 		return fmt.Errorf("changefeed 缺少备份结果或目标 TiDB 配置")
@@ -66,12 +76,12 @@ func (cf *ChangeFeed) Run(ctx context.Context) error {
 		Host:   cf.Restore.DHost,
 	}).String()
 	args := []string{
-		cf.CtlVersion, "cdc", "changefeed",
+		cf.CtlVersion, "cdc", "changefeed", "create",
 		"--pd=http://" + cf.SPdHost,
 		"--sink-uri=" + sinkURI,
 		"--changefeed-id=" + changefeedID,
 		fmt.Sprintf("--start-ts=%d", cf.Backup.BackResult.BackupTS),
-		"--config", configName, "create",
+		"--config", configName,
 	}
 	command := exec.CommandContext(ctx, "tiup", args...)
 	output, err := command.CombinedOutput()

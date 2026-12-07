@@ -10,6 +10,7 @@
 - [System baseline：当前命令行为基线](specs/system-baseline.md)
 - [Tasks：实现状态和验证记录](tasks.md)
 - [Go 项目通用规范](../go/go-project-standard.md)
+- [Go 学习：struct、interface 与实现组织](../go/go学习.md)
 
 ## 基线
 

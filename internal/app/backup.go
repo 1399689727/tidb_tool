@@ -40,7 +40,8 @@ type BackupService struct {
 	Notifier Notifier
 }
 
-// Run 准备存储、执行备份、保存并上传元数据，最后发送可选通知。
+// Run 校验备份配置，准备存储并执行 TiDB 备份；成功后保存并上传时间戳元数据，再发送可选通知。
+// 返回备份结果；任一阶段失败时返回对应错误，并在配置通知器时发送失败通知。
 func (s BackupService) Run(ctx context.Context, request BackupRequest) (*backup.BackupResult, error) {
 	if request.SourceHost == "" || request.DatabaseName == "" || request.Bucket == "" || request.S3Endpoint == "" {
 		return nil, fmt.Errorf("备份配置缺少源地址、数据库、bucket 或 S3 endpoint")
@@ -88,7 +89,7 @@ func (s BackupService) Run(ctx context.Context, request BackupRequest) (*backup.
 	return result, nil
 }
 
-// fail 统一包装阶段错误并发送可选的失败通知。
+// fail 为错误补充失败阶段，并尝试发送可选的失败通知；通知也失败时会一并返回通知错误。
 func (s BackupService) fail(ctx context.Context, request BackupRequest, stage string, err error) error {
 	wrapped := fmt.Errorf("%s: %w", stage, err)
 	if s.Notifier == nil {

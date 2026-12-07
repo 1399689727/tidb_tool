@@ -29,31 +29,31 @@ type S3 struct {
 	minioClient *minio.Client
 }
 
-// RunS3 初始化 MinIO 客户端并准备 bucket 与目标 prefix。
-func (S3 *S3) RunS3(ctx context.Context) (err error) {
+// RunS3 创建 MinIO 客户端并准备备份存储：bucket 不存在时创建，已存在时清理目标 prefix。
+func (s *S3) RunS3(ctx context.Context) (err error) {
 
-	// 初使化 minio client对象。
-	minioClient, err := minio.New(S3.EndPoint, S3.AccessKeyID, S3.AccessKey, S3.UseSSL)
-	S3.minioClient = minioClient
+	// 初始化 MinIO 客户端。
+	minioClient, err := minio.New(s.EndPoint, s.AccessKeyID, s.AccessKey, s.UseSSL)
+	s.minioClient = minioClient
 	if err != nil {
 		return
 	}
 	// 创建bucket name
-	err = S3.CheckBucket(ctx)
+	err = s.checkBucket(ctx)
 	if err != nil {
 		return
 	}
 	return
 }
 
-// CheckBucket 检查 bucket；已存在时清理配置的目标 prefix。
-func (S3 *S3) CheckBucket(ctx context.Context) error {
+// checkBucket 检查 bucket；已存在时清理配置的目标 prefix。
+func (s *S3) checkBucket(ctx context.Context) error {
 
 	location := "us-east-1"
 	var exists bool
 	err := retry.Do(ctx, func() error {
 		var checkErr error
-		exists, checkErr = S3.minioClient.BucketExists(S3.Bucket)
+		exists, checkErr = s.minioClient.BucketExists(s.Bucket)
 		return checkErr
 	})
 	if err != nil {
@@ -61,39 +61,39 @@ func (S3 *S3) CheckBucket(ctx context.Context) error {
 	}
 	logrus.Debug(exists)
 	if exists == true {
-		err = S3.checkFolder(ctx, S3.Bucket, S3.Folder)
+		err = s.checkFolder(ctx, s.Bucket, s.Folder)
 		if err != nil {
 			return err
 		}
 	} else {
-		err = retry.Do(ctx, func() error { return S3.minioClient.MakeBucket(S3.Bucket, location) })
+		err = retry.Do(ctx, func() error { return s.minioClient.MakeBucket(s.Bucket, location) })
 		if err != nil {
 			var existsAfterRetry bool
 			checkErr := retry.Do(ctx, func() error {
 				var existsErr error
-				existsAfterRetry, existsErr = S3.minioClient.BucketExists(S3.Bucket)
+				existsAfterRetry, existsErr = s.minioClient.BucketExists(s.Bucket)
 				return existsErr
 			})
 			if checkErr != nil || !existsAfterRetry {
 				return err
 			}
 		}
-		logrus.Infof("create bucket %s", S3.Bucket)
+		logrus.Infof("create bucket %s", s.Bucket)
 	}
 	return nil
 }
 
 // checkFolder 删除指定 prefix 下的对象。
-func (S3 *S3) checkFolder(ctx context.Context, Bucket string, object_name string) error {
-	return retry.Do(ctx, func() error { return S3.checkFolderOnce(ctx, Bucket, object_name) })
+func (s *S3) checkFolder(ctx context.Context, bucket string, prefix string) error {
+	return retry.Do(ctx, func() error { return s.checkFolderOnce(ctx, bucket, prefix) })
 }
 
 // checkFolderOnce 遍历并删除指定 prefix 下的对象。
-func (S3 *S3) checkFolderOnce(ctx context.Context, Bucket string, object_name string) (err error) {
+func (s *S3) checkFolderOnce(ctx context.Context, bucket string, prefix string) (err error) {
 
 	doneCh := make(chan struct{})
 	defer close(doneCh)
-	objectCh := S3.minioClient.ListObjects(Bucket, object_name, true, doneCh)
+	objectCh := s.minioClient.ListObjects(bucket, prefix, true, doneCh)
 	for object := range objectCh {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -102,7 +102,7 @@ func (S3 *S3) checkFolderOnce(ctx context.Context, Bucket string, object_name st
 			return object.Err
 		}
 		logrus.Debug(object.Key)
-		err = retry.Do(ctx, func() error { return S3.minioClient.RemoveObject(Bucket, object.Key) })
+		err = retry.Do(ctx, func() error { return s.minioClient.RemoveObject(bucket, object.Key) })
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func (S3 *S3) checkFolderOnce(ctx context.Context, Bucket string, object_name st
 }
 
 // UploadObject 将内容上传到当前 bucket 下指定的对象路径。
-func (S3 *S3) UploadObject(ctx context.Context, objectName string, body io.Reader, size int64, contentType string) error {
+func (s *S3) UploadObject(ctx context.Context, objectName string, body io.Reader, size int64, contentType string) error {
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
@@ -123,19 +123,19 @@ func (S3 *S3) UploadObject(ctx context.Context, objectName string, body io.Reade
 		return fmt.Errorf("对象大小不匹配: 参数为 %d 字节，读取到 %d 字节", size, len(content))
 	}
 	return retry.Do(ctx, func() error {
-		_, err := S3.minioClient.PutObject(S3.Bucket, objectName, bytes.NewReader(content), size, minio.PutObjectOptions{ContentType: contentType})
+		_, err := s.minioClient.PutObject(s.Bucket, objectName, bytes.NewReader(content), size, minio.PutObjectOptions{ContentType: contentType})
 		return err
 	})
 }
 
 // URI 返回 TiDB 备份和恢复使用的 S3 URI。
-func (S3 *S3) URI() string {
+func (s *S3) URI() string {
 	query := url.Values{}
-	query.Set("access-key", S3.AccessKeyID)
-	query.Set("secret-access-key", S3.AccessKey)
-	query.Set("endpoint", "http://"+S3.EndPoint)
+	query.Set("access-key", s.AccessKeyID)
+	query.Set("secret-access-key", s.AccessKey)
+	query.Set("endpoint", "http://"+s.EndPoint)
 	query.Set("force-path-style", "true")
-	return fmt.Sprintf("s3://%s/%s?%s", S3.Bucket, S3.Folder, query.Encode())
+	return fmt.Sprintf("s3://%s/%s?%s", s.Bucket, s.Folder, query.Encode())
 }
 
 // QuoteDatabase 返回可用于 TiDB DDL 语句的数据库标识符。
@@ -168,7 +168,8 @@ type Backup struct {
 	BackResult *BackupResult
 }
 
-// Run 连接源 TiDB，执行 BACKUP DATABASE 并保存备份结果。
+// Run 连接源 TiDB 并备份 BackupDB 指定的数据库，成功后将备份信息保存到 BackResult。
+// 备份失败时不会自动重试；请先确认 TiDB 和 S3 中的备份状态，再决定是否重试。
 func (b *Backup) Run(ctx context.Context) (err error) {
 	if b.S3 == nil {
 		return fmt.Errorf("备份存储未初始化")
@@ -179,6 +180,7 @@ func (b *Backup) Run(ctx context.Context) (err error) {
 
 	connConfig := &mysql.Config{User: b.HostUser, Passwd: b.HostPwd, Net: "tcp", Addr: b.SHost, DBName: b.DefaultDB, ParseTime: true}
 	s_Conn := connConfig.FormatDSN()
+	// BACKUP DATABASE * TO 's3://test04/test?access-key=minio&secret-access-key=xxx&endpoint=http://10.7.20.xx:6060&force-path-style=true' RATE_LIMIT = 1024 MB/SECOND;
 	b.BackupSQL = fmt.Sprintf("BACKUP DATABASE %s TO '%s' RATE_LIMIT = %d MB/SECOND;", QuoteDatabase(b.BackupDB), b.S3.URI(), b.S3.Rate)
 	logrus.Info("开始执行 TiDB 备份")
 
@@ -195,7 +197,8 @@ func (b *Backup) Run(ctx context.Context) (err error) {
 	return
 }
 
-// run 检查 TiDB 连接并执行备份 SQL。
+// run 先通过 PingContext 确认源 TiDB 连接可用，再执行一次已构造的备份 SQL，并将返回列扫描到 BackResult。
+// 连接检查可安全重试；备份 SQL 只提交一次。若执行或读取结果失败，则返回带有“结果未确认”提示的错误，避免重复提交写操作。
 func (b *Backup) run(ctx context.Context) (err error) {
 
 	var BackResult BackupResult
