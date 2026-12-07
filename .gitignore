@@ -1,0 +1,10 @@
+# 忽略构建产物、日志和本地运行数据
+*.exe
+*.out
+*.test
+tidb2tidb/tidb2tidb
+tidb2tidb/test01/tidb2tidb
+tidbBackup/tidbBackup
+access_log.*
+backup_ts
+.idea/
